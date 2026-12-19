@@ -41,17 +41,9 @@
 
 ---
 
-## 🚀 การติดตั้งและรันโปรเจกต์ (Getting Started)
+👨‍💻 ผู้พัฒนา (Developer)
+Name: Peerapat Buasa
 
-```bash
-# 1. Clone repository
-git clone [https://github.com/Buanruk/Raise-Before-Ferry.git](https://github.com/Buanruk/Raise-Before-Ferry.git)
+LINE ID: gar665
 
-# 2. เข้าไปที่โฟลเดอร์โปรเจกต์
-cd Raise-Before-Ferry
-
-# 3. ติดตั้ง dependencies
-npm install
-
-# 4. รันเซิร์ฟเวอร์สำหรับพัฒนา
-ng serve
+GitHub: @Buanruk
