@@ -1,0 +1,20 @@
+@switch (engine.phase()) {
+  @case ('title') {
+    <app-title-screen (startGame)="engine.startFromTitle()" />
+  }
+  @case ('intro') {
+    <app-intro-story (completed)="engine.finishIntroAndStartGame()" />
+  }
+  @case ('playing') {
+    <app-game-scene />
+  }
+  @case ('jumpscare') {
+    <app-jumpscare-overlay />
+  }
+  @case ('ending') {
+    <app-ending-screen
+      (playAgain)="engine.startNewGame()"
+      (goTitle)="engine.returnToTitle()"
+    />
+  }
+}
