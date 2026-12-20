@@ -64,6 +64,22 @@ export class GameEngineService {
   // Micro-scare side-edge face flash (non-lethal 0.16s scare during flicker)
   readonly microScare = signal<{ sprite: string; side: 'left' | 'right' } | null>(null);
 
+  // 0.09s Subliminal pale ghost face flash in the fog during flicker
+  readonly subliminalFlash = signal<boolean>(false);
+
+  // Wet/dark screen-edge creep intensity (0..1) when revealed ghosts or drowned ghost close in
+  readonly screenCreepIntensity = computed(() => {
+    let maxVal = 0;
+    for (const a of this.actors()) {
+      if (!a.visible || a.boarded || a.category !== 'ghost' || !a.revealed) continue;
+      if (a.progress >= 0.4) {
+        const val = Math.min(1, (a.progress - 0.4) / 0.55);
+        if (val > maxVal) maxVal = val;
+      }
+    }
+    return maxVal;
+  });
+
   // Departing Pier Stalker (non-lethal silhouette watching as boat recedes)
   readonly departingStalker = signal<string | null>(null);
 
@@ -158,6 +174,8 @@ export class GameEngineService {
   private stowawayPiersLeft = 0;
   private stowawayAmbushTimer: number | null = null;
   private microScareTimeout: ReturnType<typeof setTimeout> | null = null;
+  private subliminalTimeout: ReturnType<typeof setTimeout> | null = null;
+  private subliminalCooldown = 8.5;
   private hudGlitchTimeout: ReturnType<typeof setTimeout> | null = null;
   private fakeBlackoutTimeout: ReturnType<typeof setTimeout> | null = null;
   private pierSignTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -221,6 +239,7 @@ export class GameEngineService {
     this.rowingPhase.set(0);
     this.rowingHallucination.set(null);
     this.microScare.set(null);
+    this.subliminalFlash.set(false);
     this.departingStalker.set(null);
     this.panicLevel.set(0);
     this.ghostProximity.set(0);
@@ -812,6 +831,25 @@ export class GameEngineService {
       this.whisperCooldown = 8 + Math.random() * 10;
     }
 
+    // Random 0.10s Subliminal pale ghost face flash in the mist (non-lethal psychological dread)
+    this.subliminalCooldown -= dt;
+    if (
+      this.subliminalCooldown <= 0 &&
+      this.pierNumber() < 20 &&
+      !this.isDeparting() &&
+      !this.isTransitioningPier()
+    ) {
+      this.subliminalCooldown = 9 + Math.random() * 11;
+      if (this.lanternFlicker() || this.fogSurgeActive() || this.ghostProximity() > 0.25) {
+        this.subliminalFlash.set(true);
+        this.audio.playVhsStaticBlip();
+        if (this.subliminalTimeout) clearTimeout(this.subliminalTimeout);
+        this.subliminalTimeout = setTimeout(() => {
+          this.subliminalFlash.set(false);
+        }, 110);
+      }
+    }
+
     // Random non-lethal micro-scare edge flash during gameplay
     this.microScareCooldown -= dt;
     if (this.microScareCooldown <= 0 && this.pierNumber() < 19 && !this.isLiftingGangplank()) {
@@ -827,6 +865,7 @@ export class GameEngineService {
       if (this.microScareTimeout) clearTimeout(this.microScareTimeout);
       this.microScareTimeout = setTimeout(() => {
         this.microScare.set(null);
+    this.subliminalFlash.set(false);
       }, 160);
       this.microScareCooldown = 14 + Math.random() * 14;
     }
@@ -1379,6 +1418,10 @@ export class GameEngineService {
       clearTimeout(this.microScareTimeout);
       this.microScareTimeout = null;
     }
+    if (this.subliminalTimeout) {
+      clearTimeout(this.subliminalTimeout);
+      this.subliminalTimeout = null;
+    }
     if (this.hudGlitchTimeout) {
       clearTimeout(this.hudGlitchTimeout);
       this.hudGlitchTimeout = null;
@@ -1555,6 +1598,10 @@ export class GameEngineService {
     if (this.microScareTimeout) {
       clearTimeout(this.microScareTimeout);
       this.microScareTimeout = null;
+    }
+    if (this.subliminalTimeout) {
+      clearTimeout(this.subliminalTimeout);
+      this.subliminalTimeout = null;
     }
     if (this.hudGlitchTimeout) {
       clearTimeout(this.hudGlitchTimeout);

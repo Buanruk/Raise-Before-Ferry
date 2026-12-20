@@ -17,6 +17,28 @@ import { RollingSmokeFogComponent } from '../rolling-smoke-fog/rolling-smoke-fog
       [class.animate-shake-intense]="engine.lungeIntensity() >= 0.45 && engine.shakeMode() !== 'heavy'"
       [class.animate-shake-violent]="engine.shakeMode() === 'heavy'"
     >
+      <!-- Hidden SVG Filter for Organic Horror Edge Distortion (eliminates sharp PNG cutout feel on ghosts!) -->
+      <svg class="pointer-events-none fixed h-0 w-0" aria-hidden="true">
+        <defs>
+          <filter id="ghost-warp" x="-15%" y="-15%" width="130%" height="130%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.022 0.065"
+              numOctaves="2"
+              seed="7"
+              result="noise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="noise"
+              scale="9"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+
       <!-- LAYER 1: Aspect-Locked 16:9 Painted Pier Stage (guarantees pixel-exact sign & lantern alignment on ALL aspect ratios!) -->
       <div
         class="absolute inset-0 overflow-hidden transition-transform duration-[850ms] ease-out"
@@ -224,10 +246,42 @@ import { RollingSmokeFogComponent } from '../rolling-smoke-fog/rolling-smoke-fog
             }
 
             <!-- Gait & Transformation Distortion Wrapper -->
-            <div class="flex items-end justify-center" [class]="getGaitClasses(actor)">
+            <div class="relative flex items-end justify-center" [class]="getGaitClasses(actor)">
+              <!-- Translucent Afterimage Ghost Trails (2-3 overlapping shadow echoes when revealed ghosts stalk/lunge) -->
+              @if (actor.category === 'ghost' && actor.revealed && actor.progress >= 0.25) {
+                <div
+                  class="pointer-events-none absolute inset-0 select-none ghost-afterimage-a"
+                  [class.sprite-sheet-4]="isSpriteAnimated(actor)"
+                  [style.background-image]="'url(' + actor.currentSheetPath + ')'"
+                  [style.background-size]="actor.gridRows === 2 ? '400% 200%' : '400% 100%'"
+                  [style.background-repeat]="'no-repeat'"
+                  [style.background-position-y]="getSpritePosY(actor)"
+                  [style.background-position-x]="getStaticFramePosX(actor)"
+                  [style.animation-duration]="actor.currentFrameDurationSec + 's'"
+                  [style.height]="getActorHeightCss(actor)"
+                  [style.aspect-ratio]="actor.currentFrameAspectRatio"
+                  style="filter: brightness(0.28) contrast(1.8) blur(1.8px) hue-rotate(-14deg);"
+                ></div>
+                @if (actor.lungeState === 'lunging' || actor.progress >= 0.48) {
+                  <div
+                    class="pointer-events-none absolute inset-0 select-none ghost-afterimage-b"
+                    [class.sprite-sheet-4]="isSpriteAnimated(actor)"
+                    [style.background-image]="'url(' + actor.currentSheetPath + ')'"
+                    [style.background-size]="actor.gridRows === 2 ? '400% 200%' : '400% 100%'"
+                    [style.background-repeat]="'no-repeat'"
+                    [style.background-position-y]="getSpritePosY(actor)"
+                    [style.background-position-x]="getStaticFramePosX(actor)"
+                    [style.animation-duration]="actor.currentFrameDurationSec + 's'"
+                    [style.height]="getActorHeightCss(actor)"
+                    [style.aspect-ratio]="actor.currentFrameAspectRatio"
+                    style="filter: brightness(0.2) contrast(2) blur(3px);"
+                  ></div>
+                }
+              }
+
               <!-- 4-Frame (4x1) or 8-Frame (4x2) Sprite Sheet Element -->
               <div
-                class="select-none"
+                class="relative z-10 select-none"
                 [class.sprite-sheet-4]="isSpriteAnimated(actor)"
                 [style.background-image]="'url(' + actor.currentSheetPath + ')'"
                 [style.background-size]="actor.gridRows === 2 ? '400% 200%' : '400% 100%'"
@@ -293,6 +347,35 @@ import { RollingSmokeFogComponent } from '../rolling-smoke-fog/rolling-smoke-fog
             draggable="false"
           />
         </div>
+      }
+
+      <!-- 0.10s Subliminal Pale Ghost Face Flash in the Mist (psychological horror dread) -->
+      @if (engine.subliminalFlash()) {
+        <div class="pointer-events-none fixed inset-0 z-[58] flex items-center justify-center animate-subliminal-flash">
+          <img
+            src="assets/jumpscare_face.png"
+            alt=""
+            class="h-[78dvh] max-h-[680px] w-auto object-contain opacity-65 mix-blend-screen"
+            style="filter: grayscale(1) contrast(1.85) brightness(0.75) blur(1.2px);"
+            draggable="false"
+          />
+        </div>
+      }
+
+      <!-- Wet / Dark Edge-Creep Vignette when ghosts or drowned entity close in -->
+      @if (engine.screenCreepIntensity() > 0.05) {
+        <div
+          class="pointer-events-none fixed inset-0 z-[57] animate-screen-creep transition-opacity duration-200"
+          [style.opacity]="engine.screenCreepIntensity() * 0.92"
+          style="
+            background:
+              radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(16, 2, 6, 0.72) 82%, rgba(2, 0, 2, 0.96) 100%),
+              radial-gradient(ellipse at 6% 85%, rgba(8, 12, 16, 0.85) 0%, transparent 28%),
+              radial-gradient(ellipse at 94% 82%, rgba(8, 12, 16, 0.85) 0%, transparent 28%),
+              radial-gradient(ellipse at 12% 18%, rgba(75, 4, 10, 0.45) 0%, transparent 26%),
+              radial-gradient(ellipse at 88% 20%, rgba(75, 4, 10, 0.45) 0%, transparent 26%);
+          "
+        ></div>
       }
 
       <!-- Non-lethal Micro-Scare Edge Flash (0.16s during lantern flicker) -->
@@ -821,6 +904,18 @@ export class GameSceneComponent implements OnDestroy {
     } else if (
       actor.category === 'ghost' &&
       actor.revealed &&
+      (actor.entityId === 'ghost_headless' ||
+        actor.entityId === 'ghost_mask' ||
+        actor.entityId === 'ghost_twins' ||
+        actor.entityId === 'ghost_jhorror' ||
+        actor.entityId === 'ghost_sadeko' ||
+        actor.entityId === 'ghost_monk')
+    ) {
+      // Uncanny 12fps stop-motion supernatural snaps (far scarier than smooth walking!)
+      classes.push('gait-uncanny-stopmotion');
+    } else if (
+      actor.category === 'ghost' &&
+      actor.revealed &&
       actor.motionStyle !== 'crawl' &&
       actor.motionStyle !== 'rise' &&
       actor.motionStyle !== 'still'
@@ -917,7 +1012,11 @@ export class GameSceneComponent implements OnDestroy {
       isRevealedGhost && actor.lungeState === 'lunging'
         ? `drop-shadow(0 0 18px rgba(210, 18, 28, 0.72))`
         : `drop-shadow(-4px 0 9px rgba(255, 190, 90, ${rimAlpha}))`;
-    return `brightness(${brightness}) contrast(${contrast}) saturate(${saturate}) blur(${blur}px) ${ghostRim} drop-shadow(0 12px 22px rgba(0, 0, 0, 0.9))`;
+    const svgWarp =
+      isRevealedGhost && (actor.lungeState === 'lunging' || actor.transformState === 'distorting' || prog >= 0.48)
+        ? ' url(#ghost-warp)'
+        : '';
+    return `brightness(${brightness}) contrast(${contrast}) saturate(${saturate}) blur(${blur}px) ${ghostRim} drop-shadow(0 12px 22px rgba(0, 0, 0, 0.9))${svgWarp}`;
   }
 
   // Responsive height across mobile portrait, mobile landscape, tablets & wide monitors

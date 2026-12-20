@@ -162,26 +162,48 @@ export class AudioService {
     const buffer = this.voiceBuffers.get(clipId);
     if (this.ctx && this.masterGain && buffer) {
       const now = this.ctx.currentTime;
+      // Delay voice 0.08s after sharp gasp inhale for natural breathless panic cadence
+      const startAt = mood === 'panic' ? now + 0.08 : now;
+
       const src = this.ctx.createBufferSource();
       src.buffer = buffer;
-      src.playbackRate.value = mood === 'scream' ? 1.06 : mood === 'dread' ? 0.94 : 1.02;
+      const baseRate = mood === 'scream' ? 1.12 : mood === 'dread' ? 0.9 : 1.05;
+      src.playbackRate.setValueAtTime(baseRate, startAt);
+
+      // Subtle emotional pitch tremor (shaky fearful voice, NOT flat robotic TTS!)
+      const tremolo = this.ctx.createOscillator();
+      tremolo.type = 'sine';
+      tremolo.frequency.value = mood === 'scream' ? 14 : mood === 'panic' ? 7.2 : 4.8;
+      const tremoloDepth = this.ctx.createGain();
+      tremoloDepth.gain.value = mood === 'scream' ? 38 : mood === 'panic' ? 22 : 16; // cents detune
+      tremolo.connect(tremoloDepth);
+      tremoloDepth.connect(src.detune);
+      tremolo.start(startAt);
+      tremolo.stop(startAt + buffer.duration / baseRate + 0.25);
+
+      // Slight proximity warmth & vocal grit EQ
+      const warmth = this.ctx.createBiquadFilter();
+      warmth.type = 'lowshelf';
+      warmth.frequency.value = 240;
+      warmth.gain.value = mood === 'dread' ? 5 : 2.5;
 
       const dryGain = this.ctx.createGain();
-      dryGain.gain.value = mood === 'scream' ? 1.15 : 1.05;
+      dryGain.gain.value = mood === 'scream' ? 1.18 : 1.08;
 
       // Subtle dark night river slapback echo
       const delay = this.ctx.createDelay(0.4);
       delay.delayTime.value = 0.13;
       const echoFilter = this.ctx.createBiquadFilter();
       echoFilter.type = 'lowpass';
-      echoFilter.frequency.value = 1400;
+      echoFilter.frequency.value = 1350;
       const echoGain = this.ctx.createGain();
-      echoGain.gain.value = mood === 'dread' ? 0.34 : 0.2;
+      echoGain.gain.value = mood === 'dread' ? 0.36 : 0.22;
 
-      src.connect(dryGain);
+      src.connect(warmth);
+      warmth.connect(dryGain);
       dryGain.connect(this.masterGain);
 
-      src.connect(delay);
+      warmth.connect(delay);
       delay.connect(echoFilter);
       echoFilter.connect(echoGain);
       echoGain.connect(this.masterGain);
@@ -190,7 +212,12 @@ export class AudioService {
       src.onended = () => {
         if (this.activeVoiceSource === src) this.activeVoiceSource = null;
       };
-      src.start(now);
+      src.start(startAt);
+
+      // Follow panic lines with a ragged breathless exhale ("เฮ้อ...") so it feels alive!
+      if (mood === 'panic') {
+        this.playBreathExhale(startAt + buffer.duration / baseRate - 0.06);
+      }
       return;
     }
 
@@ -220,37 +247,72 @@ export class AudioService {
 
     if (this.ctx && this.masterGain && buffer) {
       const now = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = buffer;
-      src.playbackRate.value = 0.88 + Math.random() * 0.06; // Uncanny slightly slowed pitch
 
-      // Hollow ghostly spectral filter
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = 980;
-      bp.Q.value = 1.6;
+      // 1. Pre-whisper Reverse-Reverb breath swell (classic horror movie lead-in!)
+      const preSwell = this.ctx.createBufferSource();
+      preSwell.buffer = this.createWhiteNoiseBuffer(0.36);
+      const preBp = this.ctx.createBiquadFilter();
+      preBp.type = 'bandpass';
+      preBp.frequency.setValueAtTime(520, now);
+      preBp.frequency.exponentialRampToValueAtTime(1650, now + 0.34);
+      preBp.Q.value = 4.5;
+      const preGain = this.ctx.createGain();
+      preGain.gain.setValueAtTime(0.001, now);
+      preGain.gain.exponentialRampToValueAtTime(0.22, now + 0.32);
+      preGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+      preSwell.connect(preBp);
+      preBp.connect(preGain);
+      preGain.connect(this.masterGain);
+      preSwell.start(now);
+      preSwell.stop(now + 0.36);
+
+      const whisperStart = now + 0.22;
 
       // Hard stereo pan sweeping across the back of the head
-      const startPan = Math.random() < 0.5 ? -0.92 : 0.92;
+      const startPan = Math.random() < 0.5 ? -0.95 : 0.95;
       const pan = this.ctx.createStereoPanner();
-      pan.pan.setValueAtTime(startPan, now);
-      pan.pan.linearRampToValueAtTime(-startPan * 0.35, now + 1.6);
+      pan.pan.setValueAtTime(startPan, whisperStart);
+      pan.pan.linearRampToValueAtTime(-startPan * 0.4, whisperStart + 1.8);
+      pan.connect(this.masterGain);
+
+      // 2. Primary ghostly breathy spectral voice
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = 0.86 + Math.random() * 0.05;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1120;
+      bp.Q.value = 1.9;
 
       const gain = this.ctx.createGain();
-      gain.gain.value = 0.92;
+      gain.gain.value = 0.88;
+
+      // 3. Demonic low-pitch undertone layered underneath (0.66x speed!)
+      const lowSrc = this.ctx.createBufferSource();
+      lowSrc.buffer = buffer;
+      lowSrc.playbackRate.value = 0.66;
+      const lowLp = this.ctx.createBiquadFilter();
+      lowLp.type = 'lowpass';
+      lowLp.frequency.value = 540;
+      const lowGain = this.ctx.createGain();
+      lowGain.gain.value = 0.55;
 
       // Haunting ghostly echo tail
       const delay = this.ctx.createDelay(0.6);
-      delay.delayTime.value = 0.24;
+      delay.delayTime.value = 0.25;
       const fb = this.ctx.createGain();
-      fb.gain.value = 0.38;
+      fb.gain.value = 0.42;
       const echoWet = this.ctx.createGain();
-      echoWet.gain.value = 0.45;
+      echoWet.gain.value = 0.5;
 
       src.connect(bp);
       bp.connect(gain);
       gain.connect(pan);
-      pan.connect(this.masterGain);
+
+      lowSrc.connect(lowLp);
+      lowLp.connect(lowGain);
+      lowGain.connect(pan);
 
       bp.connect(delay);
       delay.connect(fb);
@@ -258,7 +320,8 @@ export class AudioService {
       delay.connect(echoWet);
       echoWet.connect(this.masterGain);
 
-      src.start(now);
+      src.start(whisperStart);
+      lowSrc.start(whisperStart + 0.04);
       return;
     }
 
@@ -289,6 +352,28 @@ export class AudioService {
     gain.connect(this.masterGain);
     src.start(now);
     src.stop(now + 0.24);
+  }
+
+  private playBreathExhale(startAt: number): void {
+    if (!this.ctx || !this.masterGain || this.isMuted()) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.createWhiteNoiseBuffer(0.45);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(880, startAt);
+    bp.frequency.exponentialRampToValueAtTime(360, startAt + 0.4);
+    bp.Q.value = 3.2;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, startAt);
+    gain.gain.linearRampToValueAtTime(0.18, startAt + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.42);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(startAt);
+    src.stop(startAt + 0.45);
   }
 
   startAmbience(mode: 'intro' | 'game'): void {
@@ -1237,8 +1322,9 @@ export class AudioService {
     this.unlock();
     if (!this.ctx || !this.masterGain) return;
     this.setDangerProximity(0);
-    this.playAcousticDrop(0.12);
-    const now = this.ctx.currentTime;
+    this.playAcousticDrop(0.24);
+    // 0.12s dead-silent vacuum right before the violent hit for maximum jump-out-of-chair shock!
+    const now = this.ctx.currentTime + 0.12;
 
     // Heavy distortion waveshaper bus
     const shaper = this.ctx.createWaveShaper();
