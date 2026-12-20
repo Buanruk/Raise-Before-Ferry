@@ -4,6 +4,7 @@
 > *"Not everything in the fog is human."*
 
 เกมเว็บสยองขวัญ 2D แนว **Dark Indie** พัฒนาด้วย **Angular** และ **Tailwind CSS** รับบทเป็นคนขับเรือเที่ยวสุดท้ายที่ต้องพายเรือฝ่าหมอกหนาไปรับผู้รอดชีวิตจาก **20 ท่าเรือร้าง** ก่อนรุ่งสาง — แต่จงระวังให้ดี เพราะสิ่งที่เดินออกมาจากหมอกคืนนี้ *ไม่ใช่มนุษย์ทั้งหมด*
+สามารถสัมผัสความน่ากลัวได้แล้วที่ https://buanruk.github.io/Raise-Before-Ferry/ 
 
 ![Angular](https://img.shields.io/badge/Angular-DD0031?style=for-the-badge&logo=angular&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
