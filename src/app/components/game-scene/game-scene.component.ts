@@ -562,8 +562,23 @@ import { RollingSmokeFogComponent } from '../rolling-smoke-fog/rolling-smoke-fog
           }
         </div>
 
-        <!-- Bottom-Center: Single Primary Control Button (touch-friendly across all devices) -->
-        <div class="pointer-events-auto flex flex-col items-center pb-1 sm:pb-2 animate-hud-sway">
+        <!-- Bottom-Center: Panicked Voice Subtitle + Single Primary Control Button (touch-friendly across all devices) -->
+        <div class="pointer-events-auto flex flex-col items-center gap-2.5 pb-1 sm:pb-2 animate-hud-sway">
+          @if (engine.voiceReaction(); as reaction) {
+            <div
+              class="pointer-events-none max-w-md rounded-sm border px-4 py-1.5 text-center text-sm font-medium tracking-wide backdrop-blur-md animate-fade-in-up sm:text-base"
+              [class.border-[#ff5964]/65]="reaction.mood === 'panic' || reaction.mood === 'scream'"
+              [class.bg-[#1f0407]/85]="reaction.mood === 'panic' || reaction.mood === 'scream'"
+              [class.text-[#ffdede]]="reaction.mood === 'panic' || reaction.mood === 'scream'"
+              [class.border-[#f4efe6]/25]="reaction.mood === 'dread'"
+              [class.bg-black/78]="reaction.mood === 'dread'"
+              [class.text-[#e8dfd1]]="reaction.mood === 'dread'"
+              style="text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);"
+            >
+              “{{ reaction.text }}”
+            </div>
+          }
+
           <button
             type="button"
             (click)="engine.triggerRaiseGangplank()"

@@ -53,6 +53,7 @@ export class GameEngineService {
   readonly monkDimActive = signal(false);
   readonly shakeMode = signal<'none' | 'light' | 'heavy'>('none');
   readonly statusBanner = signal<StatusBanner | null>(null);
+  readonly voiceReaction = signal<{ text: string; mood: 'panic' | 'dread' | 'scream' } | null>(null);
 
   // Smooth continuous rowing phase (0..4) for cross-fading /assets/switch.png
   readonly rowingPhase = signal(0);
@@ -164,6 +165,7 @@ export class GameEngineService {
   private footstepTimer = 0.5;
   private soloDepartTimer: number | null = null;
   private bannerTimeout: ReturnType<typeof setTimeout> | null = null;
+  private voiceReactionTimeout: ReturnType<typeof setTimeout> | null = null;
   private transitionTimeout: ReturnType<typeof setTimeout> | null = null;
   private rowingAudioTimers: Array<ReturnType<typeof setTimeout>> = [];
   private jumpscareTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -233,6 +235,8 @@ export class GameEngineService {
     this.stowawayAmbushTimer = null;
     this.shakeMode.set('none');
     this.statusBanner.set(null);
+    this.voiceReaction.set(null);
+    this.audio.stopSpeech();
     this.endingType.set(null);
     this.deathReason.set(null);
     this.killerEntityId.set(null);
@@ -251,6 +255,8 @@ export class GameEngineService {
     this.stopLoop();
     this.audio.setDangerProximity(0);
     this.audio.stopAmbience();
+    this.audio.stopSpeech();
+    this.voiceReaction.set(null);
     this.isDeparting.set(false);
     this.isTransitioningPier.set(false);
     this.transitionStage.set('idle');
@@ -297,8 +303,7 @@ export class GameEngineService {
   private generateVoyagePlan(): PierPlan[] {
     const plan: PierPlan[] = [];
 
-    // Only Pier 20 is guaranteed safe survivor (teaches the core rule).
-    // Pier 19 -> Pier 1 are fully randomized so every run is unpredictable!
+    // Pier 20: Guaranteed normal survivor first so player learns the rhythm
     plan.push({
       pierNumber: 20,
       kind: 'solo_survivor',
@@ -735,6 +740,7 @@ export class GameEngineService {
         this.stowawayOnBoard = false;
         this.stowawayBlackout.set(true);
         this.audio.playBreathingBehind();
+        this.triggerVoiceReaction(['ใครอยู่ข้างหลังวะ...', 'เสียงหายใจใครบนเรือ...'], 'dread', true);
         this.showBanner('มีบางอย่างหายใจอยู่ข้างหลังคุณ...', 'danger');
         this.stowawayAmbushTimeout = setTimeout(() => {
           if (this.phase() === 'playing') {
@@ -923,6 +929,7 @@ export class GameEngineService {
             a.motionStyle = a.entityId === 'ghost_spiral' || a.entityId === 'ghost_hunchback' ? 'walk' : 'run';
             if (a.entityId === 'ghost_spiral') a.glitching = true;
             this.audio.playAnomalySting();
+            this.triggerVoiceReaction(['เฮ้ย! นั่นไม่ใช่คน!', 'เชี่ย... หน้ามันเปลี่ยน!', 'รีบแกะเชือกดิ!'], 'panic', true);
           }
           return a;
         }
@@ -996,11 +1003,14 @@ export class GameEngineService {
           this.fakeBlackoutUsedThisPier = true;
           this.fakeBlackoutActive.set(true);
           this.audio.playCloseWoodCreak();
+          this.triggerVoiceReaction(['ไฟดับทำไมวะ!', 'เชี่ย... มองไม่เห็น!'], 'panic', true);
           a.progress = Math.min(0.76, a.progress + 0.12);
           if (this.fakeBlackoutTimeout) clearTimeout(this.fakeBlackoutTimeout);
           this.fakeBlackoutTimeout = setTimeout(() => {
             this.fakeBlackoutActive.set(false);
           }, 400);
+        } else {
+          this.triggerVoiceReaction(['เหี้ย! มันพุ่งมาแล้ว!', 'เร็วสิวะ! แกะเชือก!', 'ออกเรือเดี๋ยวนี้!'], 'panic');
         }
 
         if (this.currentPierKind === 'rule_breaker') {
@@ -1274,12 +1284,17 @@ export class GameEngineService {
 
         const hadGhost = nextActors.some((a) => a.category === 'ghost' && !a.boarded);
         const closeCall = nextActors.some(
-          (a) => a.category === 'ghost' && !a.boarded && a.progress >= 0.8,
+          (a) => a.category === 'ghost' && !a.boarded && a.progress >= 0.72,
         );
 
         if (closeCall) {
           this.panicLevel.set(Math.min(1, this.panicLevel() + 0.3));
           this.audio.playCloseCallSnap();
+          this.triggerVoiceReaction(
+            ['เกือบไปแล้วกู!', 'เกือบไปแล้วกู!', 'เกือบไปแล้วกู... ใจจะวาย!', 'เหี้ยเอ๊ย เกือบไม่ทัน!'],
+            'panic',
+            true,
+          );
           this.showBanner('เฉียดฉิว! ออกเรือทันเวลาพอดี!', 'safe');
         } else {
           this.audio.playGangplankLock();
@@ -1385,6 +1400,10 @@ export class GameEngineService {
             if (this.phase() !== 'playing' || this.transitionStage() !== 'rowing') return;
             this.audio.playHullKnock();
             this.rowingHallucination.set({ sprite, side });
+            this.triggerVoiceReaction(
+              ['อย่ามอง... พายต่อไป', 'เสียงอะไรเคาะใต้เรือวะ...', 'เมื่อกี้ตาฝาดใช่ไหม...'],
+              'dread',
+            );
             this.panicLevel.set(Math.min(1, this.panicLevel() + 0.14));
             this.rowingAudioTimers.push(
               setTimeout(() => {
@@ -1427,6 +1446,7 @@ export class GameEngineService {
     this.shakeMode.set('heavy');
     this.phase.set('jumpscare');
     this.audio.playJumpScare();
+    this.triggerVoiceReaction(['อ๊ากกก!', 'อย่านะ!'], 'scream', true);
 
     this.jumpscareTimeout = setTimeout(() => {
       this.shakeMode.set('none');
@@ -1464,6 +1484,20 @@ export class GameEngineService {
     }, durationMs);
   }
 
+  private triggerVoiceReaction(
+    lines: string[],
+    mood: 'panic' | 'dread' | 'scream' = 'panic',
+    force = false,
+  ): void {
+    const text = lines[Math.floor(Math.random() * lines.length)];
+    this.audio.speakPanicReaction(text, mood, force);
+    this.voiceReaction.set({ text, mood });
+    if (this.voiceReactionTimeout) clearTimeout(this.voiceReactionTimeout);
+    this.voiceReactionTimeout = setTimeout(() => {
+      this.voiceReaction.set(null);
+    }, mood === 'scream' ? 1200 : 2500);
+  }
+
   private showBanner(text: string, tone: StatusBanner['tone']): void {
     this.statusBanner.set({ text, tone });
     if (this.bannerTimeout) clearTimeout(this.bannerTimeout);
@@ -1476,6 +1510,10 @@ export class GameEngineService {
     if (this.bannerTimeout) {
       clearTimeout(this.bannerTimeout);
       this.bannerTimeout = null;
+    }
+    if (this.voiceReactionTimeout) {
+      clearTimeout(this.voiceReactionTimeout);
+      this.voiceReactionTimeout = null;
     }
     if (this.transitionTimeout) {
       clearTimeout(this.transitionTimeout);
