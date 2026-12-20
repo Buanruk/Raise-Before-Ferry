@@ -1,6 +1,39 @@
 import { Injectable, signal } from '@angular/core';
 import { EndingType } from '../models/game.models';
 
+export type VoiceClipId =
+  | 'voice_close_call_1'
+  | 'voice_close_call_2'
+  | 'voice_close_call_3'
+  | 'voice_transform_1'
+  | 'voice_transform_2'
+  | 'voice_lunge_1'
+  | 'voice_lunge_2'
+  | 'voice_blackout'
+  | 'voice_behind'
+  | 'voice_hallucination'
+  | 'voice_scream'
+  | 'ghost_whisper_1'
+  | 'ghost_whisper_2'
+  | 'ghost_whisper_3';
+
+const ALL_VOICE_CLIPS: VoiceClipId[] = [
+  'voice_close_call_1',
+  'voice_close_call_2',
+  'voice_close_call_3',
+  'voice_transform_1',
+  'voice_transform_2',
+  'voice_lunge_1',
+  'voice_lunge_2',
+  'voice_blackout',
+  'voice_behind',
+  'voice_hallucination',
+  'voice_scream',
+  'ghost_whisper_1',
+  'ghost_whisper_2',
+  'ghost_whisper_3',
+];
+
 @Injectable({ providedIn: 'root' })
 export class AudioService {
   readonly isMuted = signal(false);
@@ -25,27 +58,14 @@ export class AudioService {
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private currentDanger = 0;
 
-  // Thai SpeechSynthesis voice cache
-  private thaiVoice: SpeechSynthesisVoice | null = null;
+  // Preloaded real Thai neural voice MP3 AudioBuffers
+  private voiceBuffers = new Map<VoiceClipId, AudioBuffer>();
+  private voicePreloadStarted = false;
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private activeHtmlAudio: HTMLAudioElement | null = null;
   private lastSpokenAt = 0;
 
-  constructor() {
-    this.initThaiVoice();
-  }
-
-  private initThaiVoice(): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const pickVoice = () => {
-      const voices = window.speechSynthesis.getVoices();
-      if (!voices.length) return;
-      this.thaiVoice =
-        voices.find((v) => v.lang.toLowerCase() === 'th-th' && /niwat|premwadee|google|thai/i.test(v.name)) ??
-        voices.find((v) => v.lang.toLowerCase().startsWith('th')) ??
-        null;
-    };
-    pickVoice();
-    window.speechSynthesis.onvoiceschanged = pickVoice;
-  }
+  constructor() {}
 
   unlock(): void {
     if (typeof window === 'undefined') return;
@@ -71,6 +91,23 @@ export class AudioService {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (!this.voicePreloadStarted && this.ctx) {
+      this.voicePreloadStarted = true;
+      this.preloadVoiceClips();
+    }
+  }
+
+  private preloadVoiceClips(): void {
+    if (!this.ctx || typeof fetch === 'undefined') return;
+    for (const id of ALL_VOICE_CLIPS) {
+      fetch(`assets/audio/${id}.mp3`)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) this.voiceBuffers.set(id, decoded);
+        })
+        .catch(() => {});
+    }
   }
 
   toggleMute(): void {
@@ -86,56 +123,147 @@ export class AudioService {
   }
 
   stopSpeech(): void {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (this.activeVoiceSource) {
+      try {
+        this.activeVoiceSource.stop();
+      } catch {}
+      this.activeVoiceSource = null;
+    }
+    if (this.activeHtmlAudio) {
+      this.activeHtmlAudio.pause();
+      this.activeHtmlAudio.currentTime = 0;
+      this.activeHtmlAudio = null;
     }
   }
 
   /**
-   * Speaks a panicked Thai reaction line using Web Speech API (th-TH)
-   * layered with a subtle Web Audio adrenaline gasp/thump sting.
+   * Plays a pre-generated real Thai neural voice clip (.mp3) routed through Web Audio
+   * with subtle wooden-boat ambience + adrenaline gasp sting. Works 100% on all browsers/OS!
    */
-  speakPanicReaction(
-    text: string,
+  playVoiceClip(
+    clipId: VoiceClipId,
     mood: 'panic' | 'dread' | 'scream' = 'panic',
     force = false,
   ): void {
     if (this.isMuted()) return;
     const nowMs = Date.now();
-    if (!force && nowMs - this.lastSpokenAt < 2600) return;
+    if (!force && nowMs - this.lastSpokenAt < 2200) return;
     this.lastSpokenAt = nowMs;
 
+    this.unlock();
     if (mood === 'panic') {
       this.playGaspSting();
     }
 
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      if (force) {
-        window.speechSynthesis.cancel();
-      }
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'th-TH';
-      if (this.thaiVoice) {
-        utter.voice = this.thaiVoice;
-      }
-      if (mood === 'scream') {
-        utter.rate = 1.35;
-        utter.pitch = 1.28;
-        utter.volume = 1.0;
-      } else if (mood === 'panic') {
-        utter.rate = 1.2;
-        utter.pitch = 1.06;
-        utter.volume = 1.0;
-      } else {
-        utter.rate = 0.92;
-        utter.pitch = 0.84;
-        utter.volume = 0.9;
-      }
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Gracefully ignore if browser blocks speechSynthesis
+    if (force) {
+      this.stopSpeech();
     }
+
+    const buffer = this.voiceBuffers.get(clipId);
+    if (this.ctx && this.masterGain && buffer) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = mood === 'scream' ? 1.06 : mood === 'dread' ? 0.94 : 1.02;
+
+      const dryGain = this.ctx.createGain();
+      dryGain.gain.value = mood === 'scream' ? 1.15 : 1.05;
+
+      // Subtle dark night river slapback echo
+      const delay = this.ctx.createDelay(0.4);
+      delay.delayTime.value = 0.13;
+      const echoFilter = this.ctx.createBiquadFilter();
+      echoFilter.type = 'lowpass';
+      echoFilter.frequency.value = 1400;
+      const echoGain = this.ctx.createGain();
+      echoGain.gain.value = mood === 'dread' ? 0.34 : 0.2;
+
+      src.connect(dryGain);
+      dryGain.connect(this.masterGain);
+
+      src.connect(delay);
+      delay.connect(echoFilter);
+      echoFilter.connect(echoGain);
+      echoGain.connect(this.masterGain);
+
+      this.activeVoiceSource = src;
+      src.onended = () => {
+        if (this.activeVoiceSource === src) this.activeVoiceSource = null;
+      };
+      src.start(now);
+      return;
+    }
+
+    // Fallback: HTMLAudioElement if Web Audio buffer is still decoding
+    try {
+      const audio = new Audio(`assets/audio/${clipId}.mp3`);
+      audio.volume = 0.95;
+      this.activeHtmlAudio = audio;
+      void audio.play().catch(() => {});
+    } catch {}
+  }
+
+  /**
+   * Plays a spine-chilling Thai ghost whisper ("ไปกับกูเถอะ...", "หันหลังมาสิ...", "อย่าเพิ่งออกเรือ...")
+   * panned hard left/right with eerie spectral bandpass + haunting feedback echo.
+   */
+  playGhostWhisperClip(clipId?: 'ghost_whisper_1' | 'ghost_whisper_2' | 'ghost_whisper_3'): void {
+    if (this.isMuted()) return;
+    this.unlock();
+    const pool: Array<'ghost_whisper_1' | 'ghost_whisper_2' | 'ghost_whisper_3'> = [
+      'ghost_whisper_1',
+      'ghost_whisper_2',
+      'ghost_whisper_3',
+    ];
+    const picked = clipId ?? pool[Math.floor(Math.random() * pool.length)];
+    const buffer = this.voiceBuffers.get(picked);
+
+    if (this.ctx && this.masterGain && buffer) {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = 0.88 + Math.random() * 0.06; // Uncanny slightly slowed pitch
+
+      // Hollow ghostly spectral filter
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 980;
+      bp.Q.value = 1.6;
+
+      // Hard stereo pan sweeping across the back of the head
+      const startPan = Math.random() < 0.5 ? -0.92 : 0.92;
+      const pan = this.ctx.createStereoPanner();
+      pan.pan.setValueAtTime(startPan, now);
+      pan.pan.linearRampToValueAtTime(-startPan * 0.35, now + 1.6);
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.92;
+
+      // Haunting ghostly echo tail
+      const delay = this.ctx.createDelay(0.6);
+      delay.delayTime.value = 0.24;
+      const fb = this.ctx.createGain();
+      fb.gain.value = 0.38;
+      const echoWet = this.ctx.createGain();
+      echoWet.gain.value = 0.45;
+
+      src.connect(bp);
+      bp.connect(gain);
+      gain.connect(pan);
+      pan.connect(this.masterGain);
+
+      bp.connect(delay);
+      delay.connect(fb);
+      fb.connect(delay);
+      delay.connect(echoWet);
+      echoWet.connect(this.masterGain);
+
+      src.start(now);
+      return;
+    }
+
+    // Fallback to synthesized stereo whisper if buffer still loading
+    this.playStereoWhisper();
   }
 
   private playGaspSting(): void {

@@ -203,6 +203,18 @@ import { RollingSmokeFogComponent } from '../rolling-smoke-fog/rolling-smoke-fog
               ></div>
             }
 
+            <!-- Pulsing Dark Horror Shadow Aura behind revealed ghosts -->
+            @if (actor.category === 'ghost' && actor.revealed && actor.progress >= 0.22) {
+              <div
+                class="pointer-events-none absolute inset-[-16%] -z-10 rounded-full animate-ghost-aura"
+                [style.background]="
+                  actor.lungeState === 'lunging'
+                    ? 'radial-gradient(circle, rgba(110, 6, 14, 0.72) 0%, rgba(12, 4, 8, 0.55) 48%, transparent 74%)'
+                    : 'radial-gradient(circle, rgba(6, 6, 12, 0.85) 0%, rgba(18, 12, 20, 0.45) 48%, transparent 74%)'
+                "
+              ></div>
+            }
+
             <!-- Mid-Pier Transformation Black Mist Burst -->
             @if (actor.transformState === 'pausing' || actor.transformState === 'distorting') {
               <div
@@ -788,7 +800,8 @@ export class GameSceneComponent implements OnDestroy {
       classes.push('animate-transform-distortion');
     }
     if (actor.lungeState === 'lunging') {
-      classes.push('animate-chromatic-lunge');
+      classes.push('gait-ghost-lunge');
+      return classes.join(' ');
     }
 
     if (
@@ -802,10 +815,17 @@ export class GameSceneComponent implements OnDestroy {
 
     if (
       (actor.entityId === 'ghost_spiral' || actor.entityId === 'ghost_hunchback') &&
-      actor.revealed &&
-      actor.lungeState !== 'lunging'
+      actor.revealed
     ) {
       classes.push('gait-stutter');
+    } else if (
+      actor.category === 'ghost' &&
+      actor.revealed &&
+      actor.motionStyle !== 'crawl' &&
+      actor.motionStyle !== 'rise' &&
+      actor.motionStyle !== 'still'
+    ) {
+      classes.push('gait-ghost-stalk');
     } else if (actor.motionStyle === 'walk') {
       classes.push('gait-walk');
     } else if (actor.motionStyle === 'slow') {
@@ -820,7 +840,7 @@ export class GameSceneComponent implements OnDestroy {
       classes.push('gait-rise');
     }
 
-    if (actor.glitching && actor.lungeState !== 'lunging') {
+    if (actor.glitching) {
       classes.push('animate-glitch-twitch');
     }
     if (actor.entityId === 'ghost_hunchback' && actor.revealed) {
@@ -884,12 +904,20 @@ export class GameSceneComponent implements OnDestroy {
     }
 
     const t = (prog - 0.5) / 0.5;
-    const brightness = (0.52 + t * 0.34).toFixed(3);
-    const contrast = (1.08 + (actor.lungeState === 'lunging' ? 0.12 : 0)).toFixed(3);
-    const saturate = (0.53 + t * 0.25).toFixed(3);
+    const isRevealedGhost = actor.category === 'ghost' && actor.revealed;
+    const brightness = (0.52 + t * (isRevealedGhost ? 0.24 : 0.34)).toFixed(3);
+    const contrast = (
+      (isRevealedGhost ? 1.32 : 1.08) +
+      (actor.lungeState === 'lunging' ? 0.22 : 0)
+    ).toFixed(3);
+    const saturate = (isRevealedGhost ? 0.38 : 0.53 + t * 0.25).toFixed(3);
     const blur = (0.35 - t * 0.35 + (actor.lungeState === 'lunging' ? 0.45 : 0)).toFixed(2);
     const rimAlpha = (0.08 + t * 0.24).toFixed(3);
-    return `brightness(${brightness}) contrast(${contrast}) saturate(${saturate}) blur(${blur}px) drop-shadow(-4px 0 9px rgba(255, 190, 90, ${rimAlpha})) drop-shadow(0 12px 22px rgba(0, 0, 0, 0.85))`;
+    const ghostRim =
+      isRevealedGhost && actor.lungeState === 'lunging'
+        ? `drop-shadow(0 0 18px rgba(210, 18, 28, 0.72))`
+        : `drop-shadow(-4px 0 9px rgba(255, 190, 90, ${rimAlpha}))`;
+    return `brightness(${brightness}) contrast(${contrast}) saturate(${saturate}) blur(${blur}px) ${ghostRim} drop-shadow(0 12px 22px rgba(0, 0, 0, 0.9))`;
   }
 
   // Responsive height across mobile portrait, mobile landscape, tablets & wide monitors

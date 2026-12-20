@@ -18,7 +18,7 @@ import {
   SubtleCueType,
   VOYAGE_TIME_LIMIT_SEC,
 } from '../models/game.models';
-import { AudioService } from './audio.service';
+import { AudioService, VoiceClipId } from './audio.service';
 
 @Injectable({ providedIn: 'root' })
 export class GameEngineService {
@@ -298,6 +298,14 @@ export class GameEngineService {
     this.liftProgress.set(0);
     this.shakeMode.set('light');
     this.audio.playRopeUntie(this.liftDelayMs());
+
+    // Panicked spoken urgency if a revealed ghost is actively approaching!
+    const urgentGhost = this.actors().some(
+      (a) => a.category === 'ghost' && a.revealed && !a.boarded && a.progress >= 0.32,
+    );
+    if (urgentGhost) {
+      this.triggerVoiceReaction([{ clip: 'voice_lunge_2', text: 'เร็วสิวะ! แกะเชือก!' }], 'panic');
+    }
   }
 
   private generateVoyagePlan(): PierPlan[] {
@@ -740,7 +748,7 @@ export class GameEngineService {
         this.stowawayOnBoard = false;
         this.stowawayBlackout.set(true);
         this.audio.playBreathingBehind();
-        this.triggerVoiceReaction(['ใครอยู่ข้างหลังวะ...', 'เสียงหายใจใครบนเรือ...'], 'dread', true);
+        this.triggerVoiceReaction([{ clip: 'voice_behind', text: 'ใครอยู่ข้างหลังวะ...' }], 'dread', true);
         this.showBanner('มีบางอย่างหายใจอยู่ข้างหลังคุณ...', 'danger');
         this.stowawayAmbushTimeout = setTimeout(() => {
           if (this.phase() === 'playing') {
@@ -793,11 +801,15 @@ export class GameEngineService {
       }
     }
 
-    // Random stereo-panned whispers during quiet tension
+    // Random stereo-panned Thai ghost whispers during quiet tension
     this.whisperCooldown -= dt;
     if (this.whisperCooldown <= 0 && this.pierNumber() < 20) {
-      this.audio.playStereoWhisper();
-      this.whisperCooldown = 9 + Math.random() * 11;
+      if (Math.random() < 0.72) {
+        this.audio.playGhostWhisperClip();
+      } else {
+        this.audio.playStereoWhisper();
+      }
+      this.whisperCooldown = 8 + Math.random() * 10;
     }
 
     // Random non-lethal micro-scare edge flash during gameplay
@@ -929,7 +941,14 @@ export class GameEngineService {
             a.motionStyle = a.entityId === 'ghost_spiral' || a.entityId === 'ghost_hunchback' ? 'walk' : 'run';
             if (a.entityId === 'ghost_spiral') a.glitching = true;
             this.audio.playAnomalySting();
-            this.triggerVoiceReaction(['เฮ้ย! นั่นไม่ใช่คน!', 'เชี่ย... หน้ามันเปลี่ยน!', 'รีบแกะเชือกดิ!'], 'panic', true);
+            this.triggerVoiceReaction(
+              [
+                { clip: 'voice_transform_1', text: 'เฮ้ย! นั่นไม่ใช่คน!' },
+                { clip: 'voice_transform_2', text: 'เชี่ย... หน้ามันเปลี่ยน!' },
+              ],
+              'panic',
+              true,
+            );
           }
           return a;
         }
@@ -1003,17 +1022,25 @@ export class GameEngineService {
           this.fakeBlackoutUsedThisPier = true;
           this.fakeBlackoutActive.set(true);
           this.audio.playCloseWoodCreak();
-          this.triggerVoiceReaction(['ไฟดับทำไมวะ!', 'เชี่ย... มองไม่เห็น!'], 'panic', true);
+          this.triggerVoiceReaction([{ clip: 'voice_blackout', text: 'ไฟดับทำไมวะ! มองไม่เห็น!' }], 'panic', true);
           a.progress = Math.min(0.76, a.progress + 0.12);
           if (this.fakeBlackoutTimeout) clearTimeout(this.fakeBlackoutTimeout);
           this.fakeBlackoutTimeout = setTimeout(() => {
             this.fakeBlackoutActive.set(false);
           }, 400);
         } else {
-          this.triggerVoiceReaction(['เหี้ย! มันพุ่งมาแล้ว!', 'เร็วสิวะ! แกะเชือก!', 'ออกเรือเดี๋ยวนี้!'], 'panic');
+          this.triggerVoiceReaction(
+            [
+              { clip: 'voice_lunge_1', text: 'เหี้ย! มันพุ่งมาแล้ว!' },
+              { clip: 'voice_lunge_2', text: 'เร็วสิวะ! แกะเชือก!' },
+            ],
+            'panic',
+            true,
+          );
         }
 
         if (this.currentPierKind === 'rule_breaker') {
+          this.audio.playGhostWhisperClip('ghost_whisper_3');
           this.showBanner('อ ย่ า เ พิ่ ง แ ก ะ เ ชื อ ก . . .', 'danger');
         }
         return a;
@@ -1284,14 +1311,19 @@ export class GameEngineService {
 
         const hadGhost = nextActors.some((a) => a.category === 'ghost' && !a.boarded);
         const closeCall = nextActors.some(
-          (a) => a.category === 'ghost' && !a.boarded && a.progress >= 0.72,
+          (a) => a.category === 'ghost' && !a.boarded && a.progress >= 0.56,
         );
 
         if (closeCall) {
           this.panicLevel.set(Math.min(1, this.panicLevel() + 0.3));
           this.audio.playCloseCallSnap();
           this.triggerVoiceReaction(
-            ['เกือบไปแล้วกู!', 'เกือบไปแล้วกู!', 'เกือบไปแล้วกู... ใจจะวาย!', 'เหี้ยเอ๊ย เกือบไม่ทัน!'],
+            [
+              { clip: 'voice_close_call_1', text: 'เกือบไปแล้วกู!' },
+              { clip: 'voice_close_call_1', text: 'เกือบไปแล้วกู!' },
+              { clip: 'voice_close_call_2', text: 'เกือบไปแล้วกู... ใจจะวาย!' },
+              { clip: 'voice_close_call_3', text: 'เหี้ยเอ๊ย! เกือบไม่ทัน!' },
+            ],
             'panic',
             true,
           );
@@ -1399,9 +1431,10 @@ export class GameEngineService {
           setTimeout(() => {
             if (this.phase() !== 'playing' || this.transitionStage() !== 'rowing') return;
             this.audio.playHullKnock();
+            this.audio.playGhostWhisperClip();
             this.rowingHallucination.set({ sprite, side });
             this.triggerVoiceReaction(
-              ['อย่ามอง... พายต่อไป', 'เสียงอะไรเคาะใต้เรือวะ...', 'เมื่อกี้ตาฝาดใช่ไหม...'],
+              [{ clip: 'voice_hallucination', text: 'อย่ามอง... พายต่อไป...' }],
               'dread',
             );
             this.panicLevel.set(Math.min(1, this.panicLevel() + 0.14));
@@ -1446,7 +1479,7 @@ export class GameEngineService {
     this.shakeMode.set('heavy');
     this.phase.set('jumpscare');
     this.audio.playJumpScare();
-    this.triggerVoiceReaction(['อ๊ากกก!', 'อย่านะ!'], 'scream', true);
+    this.triggerVoiceReaction([{ clip: 'voice_scream', text: 'อ๊ากกก! อย่านะ!' }], 'scream', true);
 
     this.jumpscareTimeout = setTimeout(() => {
       this.shakeMode.set('none');
@@ -1485,17 +1518,17 @@ export class GameEngineService {
   }
 
   private triggerVoiceReaction(
-    lines: string[],
+    lines: Array<{ clip: VoiceClipId; text: string }>,
     mood: 'panic' | 'dread' | 'scream' = 'panic',
     force = false,
   ): void {
-    const text = lines[Math.floor(Math.random() * lines.length)];
-    this.audio.speakPanicReaction(text, mood, force);
-    this.voiceReaction.set({ text, mood });
+    const picked = lines[Math.floor(Math.random() * lines.length)];
+    this.audio.playVoiceClip(picked.clip, mood, force);
+    this.voiceReaction.set({ text: picked.text, mood });
     if (this.voiceReactionTimeout) clearTimeout(this.voiceReactionTimeout);
     this.voiceReactionTimeout = setTimeout(() => {
       this.voiceReaction.set(null);
-    }, mood === 'scream' ? 1200 : 2500);
+    }, mood === 'scream' ? 1200 : 2700);
   }
 
   private showBanner(text: string, tone: StatusBanner['tone']): void {
